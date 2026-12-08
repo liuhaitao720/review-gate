@@ -1,4 +1,4 @@
-# review-gate v1.1 — 评审发现核验与销账门禁 Skill
+# review-gate v1.2 — 评审发现核验与销账门禁 Skill
 
 ## 这是什么
 
@@ -7,6 +7,16 @@
 核心理念：**发现 ≠ 行动**——评审产出的发现不直接进修复循环：先经独立核验（防误报烧修复轮次），再经销账台账（每条 CONFIRMED 必须落四去向之一，未销账不放行）。
 
 设计对照 [《How the Claude Code team does code review》](https://claude.dev/blog/solving-code-review-at-anthropic/)（claude.dev，2026-10-15）的核验/收敛/fix-at-source 机制，把它们从组织级评审基础设施翻译成单人 + agent 编队可执行的本地流程件；并在 Pre-existing 归因（基线实跑「三证一禁」）上比原文更严格。可作为 [a2a-coder](https://github.com/liuhaitao720/a2a-coder) v3.4+ 的评审核验协同件，也可独立使用。
+
+## v1.2 新增：发现/核验 agent 派发预算纪律
+
+发现 agent 与独立核验 agent 均为 spawn 实例，新增同类预算护栏：
+
+- **派发前主控自检，两类量分开判**：上下文窗口占用 >50% 先压缩；账号配额用保守信号（累计 token 显著 / 近期 429），见底时降档或串行发现——不用窗口余量冒充配额判断
+- **摘录内联强制**：调用方内联 diff + 受影响面摘录；发现 agent 禁自行全量 grep 源码，**核验 agent 为例外**（核心纪律要求独立复读 `file:line`，仍受预算约束并标注用量）
+- **预算 K 必填**：任务书须写 `上下文预算：~<N>K`（发现 agent 建议 ≤50K），无字段即派发无效，达 80% 上报
+- **同批并发上限**：发现 agent 数 ≤ `min(3, 可用配额 ÷ 单 Agent 预算)`，不叠加核验 agent 同批并行
+- **429 / 超支失败路径**：429 不得立即重派，先做配额自检；见底降级单Agent并记台账；超支发现不进 CONFIRMED 清单
 
 ## v1.0 基线
 

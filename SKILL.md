@@ -1,12 +1,12 @@
 ---
 name: review-gate
-description: 评审发现核验与销账门禁 skill——对任意 diff/PR/存量代码执行「多 agent 找 bug → 独立核验逐条判定（CONFIRMED 须附复读证据/误报须附理由）→ Important/Nit/Pre-existing 标签排序 → 销账台账四去向」；纯风格/清理类发现默认丢弃（agent 作者修 nit 成本>人）；Pre-existing 须基线证据+独立判定+独立台账；Deep 档含安全门与存量扫描；同类发现重复 ≥2 次固化进项目 REVIEW.md。作为 a2a-coder（v3.4+）的评审核验协同件（调用点=评审门问题清单/收口重跑核验，仅 CONFIRMED 进修复循环），也可独立使用；可复用内置 /code-review 作为发现引擎，不重建轮子。v1.1：PLAUSIBLE 入台账观察区（重跑必复查）、重跑 diff-only+轮次帽、安全敏感模式内容触发升 Deep、台账默认落盘 .review-gate/ledger.md（含运行统计与 escaped defect 基线）。
-version: 1.1
+description: 评审发现核验与销账门禁 skill——对任意 diff/PR/存量代码执行「多 agent 找 bug → 独立核验逐条判定（CONFIRMED 须附复读证据/误报须附理由）→ Important/Nit/Pre-existing 标签排序 → 销账台账四去向」；纯风格/清理类发现默认丢弃（agent 作者修 nit 成本>人）；Pre-existing 须基线证据+独立判定+独立台账；Deep 档含安全门与存量扫描；同类发现重复 ≥2 次固化进项目 REVIEW.md。作为 a2a-coder（v3.4+）的评审核验协同件（调用点=评审门问题清单/收口重跑核验，仅 CONFIRMED 进修复循环），也可独立使用；可复用内置 /code-review 作为发现引擎，不重建轮子。v1.1：PLAUSIBLE 入台账观察区（重跑必复查）、重跑 diff-only+轮次帽、安全敏感模式内容触发升 Deep、台账默认落盘 .review-gate/ledger.md（含运行统计与 escaped defect 基线）。v1.2：发现/核验 agent 派发预算纪律——配额自检、摘录内联（核验者复读豁免）、预算 K 必填、并发上限、429/超支失败路径。
+version: 1.2
 author: Liu Haitao
 license: MIT
 ---
 
-# 评审发现核验与销账门禁（review-gate）v1.1
+# 评审发现核验与销账门禁（review-gate）v1.2
 
 ## 定位与协同
 
@@ -29,6 +29,16 @@ license: MIT
 - 声明档：a2a-coder 调用时取其拆解门风险标注（敏感区至少 Deep）；独立使用默认 Standard，用户可指定
 - 内容档：diff 命中任一安全敏感模式即 Deep——密钥/凭据读写、权限与安全配置（permissions/防火墙/sudoers）、网络监听与外部请求、子进程与 shell 执行、自升级/发布/CI 脚本、系统提示词。**分类看 diff 内容，不看任务声明**（任务书说「小改动」不豁免）
 - 用户显式降档须原话留痕（如「我知道含敏感模式，仍强制 Quick」），记台账统计区；声明档高于内容档时不降
+
+## 发现/核验 agent 派发预算纪律（v1.2）
+
+发现 agent（Quick 1 / Standard ≥2 / Deep 同 Standard + 安全门）与独立核验 agent 均为 spawn 实例，受以下硬纪律约束：
+
+1. **派发前主控自检，两类量分开判**：①**上下文窗口余量**（可读）——占用 > 50% 时先 `/compact` 或 `/clear` + 续跑指令恢复，再派发；②**账号配额**（通常不可程序化读取，429 属此类）——采用保守信号：本会话累计 token 显著或近期见过 429 / 限流信号时，**禁止同批多 spawn**，改降档（Deep→Standard→Quick）或串行发现，并提示用户检查配额。**不得用窗口余量代替账号配额判断 429 风险**。
+2. **摘录内联强制**：diff + 受影响面摘录由调用方内联进任务书，发现 agent **禁止自行全量 `grep` / `read_file` 仓库源码**；**核验 agent 为例外**——其逐条判定 CONFIRMED 必须独立复读 `file:line` 原文（核心纪律），保留 `read` / `grep`，但仍受预算 K 约束且报告标注实际用量。
+3. **预算 K 必填**：每个发现 / 核验 agent 任务书须写 `上下文预算：~<N>K`（发现 agent 建议 ≤50K）。**无预算字段 = 派发无效**；消耗达 80% 必须上报请示续断，不得静默超支。
+4. **同批并发上限**：Standard ≥2、Deep 的发现 agent 数 ≤ `min(3, 可用配额 ÷ 单 Agent 预算)`；判不准则降 Quick 或串行发现，**不叠加核验 agent 同批并行**；超限改 `pipeline()` / 逐消息派发，不得用 barrier 同批收齐。
+5. **429 / 超支失败路径**：遇 429 / `RESOURCE_EXHAUSTED` **不得立即重派**，先按第 1 条做配额自检；配额见底则降级为单Agent（同 agent 换焦点重读，明示不等价独立实例），并在台账统计区记录降级原因。超支产出的发现不进 CONFIRMED 清单，须标注来源与状态。
 
 ## 核心流程
 
@@ -61,7 +71,7 @@ license: MIT
 - 本 skill 对 REVIEW.md **只读 + 建议追加**，核心判断（什么算失败）必须用户确认后写入
 - 缺失时视为空文件：风格类丢弃规则退化为「默认全丢」，不阻断流程
 
-## 单Agent降级（无 spawn 能力时，明示次优）
+## 单Agent降级（无 spawn 能力或 429 / 超支且配额自检未通过时，明示次优）
 
 - 核验步退化=同 agent 换焦点重读（落盘发现清单→重读→以「假如我是另一位核验者」逐条证伪），明示不等价独立实例
 - 发现步退化=多轮异焦点（≥2 轮：正确性轮/边界轮），轮间落盘+重读
@@ -77,6 +87,9 @@ license: MIT
 ## 反模式
 
 - 发现未核验直进修复循环（误报烧轮次）
+- **发现 agent 无预算字段 / 自行全量 grep 源码**（v1.2）
+- **用窗口余量冒充账号配额判断 429 / 429 后立即重派**（v1.2）
+- **发现 agent 与核验 agent 同批并行 / 超预算发现无标注进 CONFIRMED**（v1.2）
 - 执行者/被评审方自标 Pre-existing（自我豁免）
 - Pre-existing 无基线原始输出（口头豁免红验收）
 - agent 修纯风格 nit 触发额外 commit+评审轮
